@@ -61,23 +61,44 @@ def submodule_paths(kit):
     return paths
 
 
-def main():
-    config_path = Path.home() / ".agent-kit"
-    try:
-        config = json.loads(config_path.read_text(encoding="utf-8"))
-        if not isinstance(config.get("path"), str) or not config["path"]:
-            raise ValueError("path 必须是非空字符串")
-        path = Path(config["path"]).expanduser()
-    except (OSError, ValueError, TypeError) as exc:
-        emit({"message": f"无法读取 ~/.agent-kit：{exc}；请执行 setup.md。"})
-        return
+PLUGIN_MANIFESTS = ("plugin.json", ".codex-plugin/plugin.json", ".claude-plugin/plugin.json")
 
-    if not path.is_dir():
-        emit({"message": f"未找到 kit 目录 {path}；请检查 ~/.agent-kit 配置。"})
-        return
 
+def plugin_for(skill_dir, kit, cache):
+    """Find the nearest enclosing plugin without treating prose references as ownership."""
+    root = skill_dir
+    while True:
+        if root not in cache:
+            cache[root] = None
+            for manifest_name in PLUGIN_MANIFESTS:
+                manifest = root / manifest_name
+                try:
+                    data = json.loads(manifest.read_text(encoding="utf-8"))
+                except (OSError, ValueError):
+                    continue
+                if not isinstance(data, dict) or not isinstance(data.get("name"), str) or not data["name"].strip():
+                    continue
+                plugin = {
+                    "name": data["name"],
+                    "path": root.relative_to(kit).as_posix(),
+                    "manifest": manifest.relative_to(kit).as_posix(),
+                }
+                if isinstance(data.get("version"), str):
+                    plugin["version"] = data["version"]
+                cache[root] = plugin
+                break
+        if cache[root] is not None:
+            return {**cache[root], "skill_path": skill_dir.relative_to(root).as_posix()}
+        if root == kit:
+            return None
+        root = root.parent
+
+
+def build_catalog(path):
+    path = Path(path).resolve()
     skills_root = path / "skills"
     submodules = submodule_paths(path)
+    plugin_cache = {}
     skills = []
     for skill_md in sorted(path.rglob("SKILL.md")):
         if ".git" in skill_md.relative_to(path).parts:
@@ -93,7 +114,7 @@ def main():
             category = ""
         fields = parse_frontmatter(skill_md.read_text(encoding="utf-8", errors="replace"))
         source_file = skill_dir / ".source.json"
-        if relative in submodules:
+        if any(relative == module or relative.startswith(module + "/") for module in submodules):
             form = "submodule"
         elif source_file.is_file():
             form = "download"
@@ -105,6 +126,7 @@ def main():
             "path": relative,
             "description": fields.get("description", ""),
             "form": form,
+            "plugin": plugin_for(skill_dir, path, plugin_cache),
         }
         if source_file.is_file():
             try:
@@ -115,7 +137,24 @@ def main():
                 pass
         skills.append(entry)
 
-    emit({"kit": str(path), "skills": skills})
+    return {"kit": str(path), "skills": skills}
+
+
+def main():
+    config_path = Path.home() / ".agent-kit"
+    try:
+        config = json.loads(config_path.read_text(encoding="utf-8"))
+        if not isinstance(config, dict) or not isinstance(config.get("path"), str) or not config["path"]:
+            raise ValueError("path 必须是非空字符串")
+        path = Path(config["path"]).expanduser()
+    except (OSError, ValueError, TypeError) as exc:
+        emit({"message": f"无法读取 ~/.agent-kit：{exc}；请执行 setup.md。"})
+        return
+
+    if not path.is_dir():
+        emit({"message": f"未找到 kit 目录 {path}；请检查 ~/.agent-kit 配置。"})
+        return
+    emit(build_catalog(path))
 
 
 if __name__ == "__main__":
