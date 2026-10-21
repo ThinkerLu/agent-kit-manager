@@ -17,7 +17,7 @@ class CatalogTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
-        self.kit = Path(self.tmp.name)
+        self.kit = Path(self.tmp.name).resolve()
 
     def write(self, relative, text):
         target = self.kit / relative
