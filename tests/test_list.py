@@ -124,6 +124,33 @@ class CatalogTests(unittest.TestCase):
         self.assertEqual(entries[0]["source"], "https://example.com/source")
         self.assertIsNone(entries[0]["plugin"])
 
+    def test_symlinked_skill_directory_is_discovered_and_cycle_safe(self):
+        external = tempfile.TemporaryDirectory()
+        self.addCleanup(external.cleanup)
+        ext_root = Path(external.name).resolve()
+        ext_skill = ext_root / "linked-demo"
+        ext_skill.mkdir(parents=True)
+        (ext_skill / "SKILL.md").write_text(
+            "---\nname: linked-demo\ndescription: External skill\n---\n# Demo\n",
+            encoding="utf-8",
+        )
+        # Create a symlink cycle inside the external tree
+        (ext_root / "loop").symlink_to(ext_root)
+
+        link_parent = self.kit / "skills" / "linked"
+        link_parent.mkdir(parents=True, exist_ok=True)
+        (link_parent / "external-repo").symlink_to(ext_root)
+
+        entries = self.entries()
+        self.assertEqual(entries, [{
+            "name": "linked-demo",
+            "description": "External skill",
+            "category": "linked/external-repo",
+            "path": "skills/linked/external-repo/linked-demo",
+            "form": "symlink",
+            "plugin": None,
+        }])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -2,6 +2,7 @@
 """Scan the whole kit for skills and print the catalog as JSON for the calling agent."""
 
 import json
+import os
 import re
 import subprocess
 from pathlib import Path
@@ -94,15 +95,52 @@ def plugin_for(skill_dir, kit, cache):
         root = root.parent
 
 
+def iter_skill_mds(root):
+    """Yield SKILL.md paths under root, following directory symlinks safely."""
+    visited = set()
+    try:
+        st = os.stat(root)
+        visited.add((st.st_dev, st.st_ino))
+    except OSError:
+        return
+    found = []
+    for current, dirnames, filenames in os.walk(root, followlinks=True):
+        kept = []
+        for name in sorted(dirnames):
+            if name == ".git":
+                continue
+            child = os.path.join(current, name)
+            try:
+                child_st = os.stat(child)
+            except OSError:
+                continue
+            key = (child_st.st_dev, child_st.st_ino)
+            if key in visited:
+                continue
+            visited.add(key)
+            kept.append(name)
+        dirnames[:] = kept
+        if "SKILL.md" in filenames:
+            found.append(Path(current) / "SKILL.md")
+    yield from sorted(found)
+
+
+def has_symlink_component(target, root):
+    current = target
+    while current != root:
+        if current.is_symlink():
+            return True
+        current = current.parent
+    return False
+
+
 def build_catalog(path):
     path = Path(path).resolve()
     skills_root = path / "skills"
     submodules = submodule_paths(path)
     plugin_cache = {}
     skills = []
-    for skill_md in sorted(path.rglob("SKILL.md")):
-        if ".git" in skill_md.relative_to(path).parts:
-            continue
+    for skill_md in iter_skill_mds(path):
         skill_dir = skill_md.parent
         relative = skill_dir.relative_to(path).as_posix()
         parent = skill_dir.parent
@@ -116,6 +154,8 @@ def build_catalog(path):
         source_file = skill_dir / ".source.json"
         if any(relative == module or relative.startswith(module + "/") for module in submodules):
             form = "submodule"
+        elif has_symlink_component(skill_dir, path):
+            form = "symlink"
         elif source_file.is_file():
             form = "download"
         else:
