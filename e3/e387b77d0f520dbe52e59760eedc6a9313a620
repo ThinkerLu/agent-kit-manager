@@ -1,0 +1,16 @@
+scripts/list.py
+  h_241ef470549181 5,98-136,143,157-158
+tests/test_list.py
+  h_241ef470549181 127-153
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "e3e387b77d0f520dbe52e59760eedc6a9313a620",
+  "prompts": {},
+  "humans": {
+    "h_241ef470549181": {
+      "author": "luxianke <luxianke@corp.netease.com>"
+    }
+  }
+}
